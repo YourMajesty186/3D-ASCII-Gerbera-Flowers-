@@ -1056,7 +1056,7 @@ export function createGarden(colors, quality = 1) {
     // Bouquet wrap factor: 0 in Step 1, smoothly 0 -> 1 in Step 2 (2.2s -> 5.8s), 1 in Steps 3..5 & rebox
     let wrapT = 0;
     if (isRebox || step >= 3) wrapT = 1;
-    else if (step === 2) wrapT = clamp((effTime - 2.2) / 3.6);
+    else if (step === 2) wrapT = clamp((effTime - 0.35) / 2.65);
     const wrapEase = easeInOut(wrapT);
 
     // ---- 1. ARTICULATED GIFT BOX (Step 0 idle -> Step 1 open -> Rebox bouquet inside & close) ----
