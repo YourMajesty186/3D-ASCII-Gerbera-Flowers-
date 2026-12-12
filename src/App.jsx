@@ -7,6 +7,15 @@ const LAST = 5;
 const REBOX_DURATION = 3.15; // seconds for bouquet -> open box -> walls close -> lid shuts
 const DRAG_THRESHOLD = 8;    // px before a hold becomes a spin instead of a tap
 const TAU = Math.PI * 2;
+const TYPE_SPEED_MS = 62;    // letter typewriter speed (higher = slower)
+
+// Animation speed multiplier for Steps 1-3 (where The Sha La Das plays)
+// Lower = slower (1 = normal speed, 0.5 = half speed)
+const STEP_SPEED = {
+  1: 0.55, // Gift box open + stems grow + gerberas bloom
+  2: 0.45, // Falling petals + bouquet wrap
+  3: 0.55, // Floating mini-letters drifting up
+};
 
 function wrapAngle(a) {
   return ((((a + Math.PI) % TAU) + TAU) % TAU) - Math.PI;
@@ -21,6 +30,7 @@ export default function App() {
   const doneRef = useRef(false); // true = show finished state (used by Previous)
   const reboxRef = useRef({ active: false, start: 0 });
   const canSpinRef = useRef(false);
+  const enteredRef = useRef(false);
   const dragRef = useRef({
     down: false,
     dragging: false,
@@ -34,11 +44,19 @@ export default function App() {
   const [step, setStep] = useState(0);
   const [reboxing, setReboxing] = useState(false);
   const [ready, setReady] = useState(false);
+  const [entered, setEntered] = useState(false);
   const [muted, setMuted] = useState(false);
   const [typed, setTyped] = useState(0);
-  const audioRef = useRef({ el: null, src: null, timers: new Map() });
+  const audioRef = useRef({ el: null, src: null, timers: new Map(), pool: new Map() });
   const mutedRef = useRef(false);
   const fullLetter = content.letter.join("\n\n");
+
+  const enterGift = () => {
+    if (enteredRef.current) return;
+    enteredRef.current = true;
+    setEntered(true);
+    playMusic(0);
+  };
 
   const go = (n, finished = false) => {
     const next = Math.max(0, Math.min(LAST, n));
@@ -66,6 +84,7 @@ export default function App() {
 
   const startRebox = () => {
     if (reboxRef.current.active) return;
+    resetMusicPool();
     const reducedMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
     if (reducedMotion) {
       go(0);
@@ -90,11 +109,38 @@ export default function App() {
     }
   }
 
+  function resetMusicPool() {
+    const a = audioRef.current;
+    a.pool.forEach((el) => {
+      if (el !== a.el) {
+        clearFade(el);
+        el.pause();
+      }
+    });
+    a.pool.clear();
+  }
+
   function fade(el, to, done) {
     clearFade(el);
+    let v = el.volume;
+    if (Math.abs(v - to) < 0.04) {
+      el.volume = to;
+      done && done();
+      return;
+    }
+    const next = Math.max(0, Math.min(1, v + (to > v ? 0.03 : -0.03)));
+    el.volume = next;
+    // Fallback for read-only volume (e.g. iOS Safari) so old tracks stop cleanly without overlapping
+    if (Math.abs(el.volume - v) < 0.001) {
+      done && done();
+      return;
+    }
+    v = el.volume;
+    let steps = 0;
     const id = setInterval(() => {
-      el.volume = Math.max(0, Math.min(1, el.volume + (to > el.volume ? 0.05 : -0.05)));
-      if (Math.abs(el.volume - to) < 0.06) {
+      v = Math.max(0, Math.min(1, v + (to > v ? 0.03 : -0.03)));
+      el.volume = v;
+      if (Math.abs(v - to) < 0.04 || ++steps >= 40) {
         el.volume = to;
         clearFade(el);
         done && done();
@@ -112,21 +158,68 @@ export default function App() {
     a.src = src;
     a.el = null;
     if (!src) return;
-    const el = new Audio(src);
-    el.loop = true;
-    el.volume = 0;
-    el.play().then(() => fade(el, mutedRef.current ? 0 : 0.7)).catch(() => {});
+
+    // Remember & resume playback position for Track 2 <-> Track 3 only (Track 1 always starts fresh)
+    const resumable = src !== music[0];
+    let el = resumable ? a.pool.get(src) : null;
+    if (el) {
+      clearFade(el);
+    } else {
+      el = new Audio(encodeURI(src));
+      el.loop = true;
+      el.volume = 0;
+      if (resumable) a.pool.set(src, el);
+    }
+
+    el.muted = mutedRef.current;
+    if (el.paused) el.volume = 0;
     a.el = el;
+
+    if (el.paused) {
+      el.play()
+        .then(() => {
+          if (audioRef.current.el === el) fade(el, mutedRef.current ? 0 : 0.7);
+          else el.pause();
+        })
+        .catch(() => {});
+    } else {
+      fade(el, mutedRef.current ? 0 : 0.7);
+    }
   }
 
   useEffect(() => {
     mutedRef.current = muted;
-    const el = audioRef.current.el;
+    const a = audioRef.current;
+    if (muted) {
+      a.timers.forEach((id) => clearInterval(id));
+      a.timers.clear();
+      a.pool.forEach((el) => {
+        el.muted = true;
+        if (el !== a.el) el.pause();
+      });
+    }
+    const el = a.el;
     if (el) {
       clearFade(el);
+      el.muted = muted;
       el.volume = muted ? 0 : 0.7;
+      if (!muted && el.paused) el.play().catch(() => {});
     }
   }, [muted]);
+
+  // Clean up audio on unmount (prevents duplicate audio in dev StrictMode)
+  useEffect(() => {
+    return () => {
+      const a = audioRef.current;
+      a.timers.forEach((id) => clearInterval(id));
+      a.timers.clear();
+      if (a.el) a.el.pause();
+      a.pool.forEach((el) => el.pause());
+      a.pool.clear();
+      a.el = null;
+      a.src = null;
+    };
+  }, []);
 
   // Brief font/canvas ready gate so ASCII never flashes in a fallback font on first load
   useEffect(() => {
@@ -149,13 +242,27 @@ export default function App() {
     if (step !== 4 || doneRef.current) return;
     let typeId = null;
     const delayId = setTimeout(() => {
-      typeId = setInterval(() => setTyped((n) => Math.min(n + 1, fullLetter.length)), 42);
+      typeId = setInterval(() => setTyped((n) => Math.min(n + 1, fullLetter.length)), TYPE_SPEED_MS);
     }, 2050);
     return () => {
       clearTimeout(delayId);
       if (typeId) clearInterval(typeId);
     };
   }, [step, fullLetter.length]);
+
+  // Auto-scroll the letter box to follow newly typed lines (pauses if she scrolls up to re-read)
+  useEffect(() => {
+    const card = letterCardRef.current;
+    if (!card || step !== 4) return;
+    if (typed === 0 || doneRef.current) {
+      card.scrollTop = 0;
+      return;
+    }
+    const distanceFromBottom = card.scrollHeight - card.scrollTop - card.clientHeight;
+    if (distanceFromBottom < 110) {
+      card.scrollTop = card.scrollHeight;
+    }
+  }, [typed, step]);
 
   // Full-window 3D ASCII render loop + live 3D-envelope-to-DOM letter sync + gentle spin spring-back
   useEffect(() => {
@@ -217,7 +324,8 @@ export default function App() {
         }
       }
 
-      const time = (now - startRef.current) / 1000;
+      const speed = STEP_SPEED[stepRef.current] ?? 1;
+      const time = ((now - startRef.current) / 1000) * speed;
       const info = garden.draw(gc, {
         step: stepRef.current,
         time,
@@ -245,7 +353,7 @@ export default function App() {
 
   // Pointer handlers: hold & drag horizontally to spin 360°; quick tap advances the stage
   const onPointerDown = (e) => {
-    if (reboxRef.current.active) return;
+    if (!enteredRef.current || reboxRef.current.active) return;
     if (e.pointerType === "mouse" && e.button !== 0) return;
     const d = dragRef.current;
     d.down = true;
@@ -293,6 +401,20 @@ export default function App() {
   return (
     <main className={`stage${ready ? " is-ready" : ""}`}>
       {!ready && <div className="loader" aria-live="polite">Preparing your gift...</div>}
+      {ready && (
+        <div
+          className={`intro${entered ? " is-hidden" : ""}`}
+          onClick={enterGift}
+          aria-hidden={entered}
+        >
+          <div className="intro-inner">
+            <p className="intro-title">A little gift for you</p>
+            <button type="button" className="primary" onClick={enterGift}>
+              Tap to open
+            </button>
+          </div>
+        </div>
+      )}
       <button className="mute" onClick={() => setMuted(!muted)}>{muted ? "Sound off" : "Sound on"}</button>
       <canvas
         ref={gardenRef}
@@ -310,7 +432,7 @@ export default function App() {
           </article>
         </div>
       )}
-      {!reboxing && (
+      {entered && !reboxing && (
         <>
           <p className="prompt">{content.prompts[step]}</p>
           <nav className="nav">

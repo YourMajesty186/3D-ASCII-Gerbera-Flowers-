@@ -298,17 +298,74 @@ export function createGarden(colors, quality = 1) {
   frontFill.position.set(2.2, 2.4, 6.0);
   scene.add(frontFill);
 
-  // ---- Starry Night Sky --------------------------------------------------
-  const starCount = 90;
-  const sp = new Float32Array(starCount * 3);
-  for (let i = 0; i < starCount; i++) {
-    sp[i * 3] = (Math.random() - 0.5) * 26;
-    sp[i * 3 + 1] = 0.4 + Math.random() * 11.2;
-    sp[i * 3 + 2] = -11;
+// ---- Starry Night Sky (4-point sparkle stars & 5-point stars) ----------
+  function makeStarGeo(points, rOuter, rInner, yStretch = 1.2) {
+    const n = points * 2;
+    const pos = [0, 0, 0];
+    const col = [1.0, 1.0, 1.0];
+    const idx = [];
+    for (let k = 0; k <= n; k++) {
+      const a = (k / n) * TAU + (points === 5 ? Math.PI / 2 : 0);
+      const isTip = k % 2 === 0;
+      const r = isTip ? rOuter : rInner;
+      pos.push(Math.cos(a) * r, Math.sin(a) * r * yStretch, 0);
+      const lum = isTip ? 0.24 : 0.64;
+      col.push(lum, lum, lum);
+      if (k < n) idx.push(0, k + 1, k + 2);
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute("color", new THREE.Float32BufferAttribute(col, 3));
+    g.setIndex(idx);
+    return g;
   }
-  const sg = new THREE.BufferGeometry();
-  sg.setAttribute("position", new THREE.BufferAttribute(sp, 3));
-  scene.add(new THREE.Points(sg, new THREE.PointsMaterial({ color: 0xffedf4, size: 2.1, sizeAttenuation: false })));
+
+  const starGeos = [
+    makeStarGeo(4, 0.44, 0.075, 1.24), // hero 4-point sparkle
+    makeStarGeo(4, 0.29, 0.055, 1.22), // medium 4-point sparkle
+    makeStarGeo(5, 0.38, 0.150, 1.15), // hero 5-point star
+    makeStarGeo(5, 0.27, 0.110, 1.15), // medium 5-point star
+    makeStarGeo(4, 0.19, 0.042, 1.20), // small companion sparkle
+  ];
+  const starTints = [0xfff6fa, 0xffd8e8, 0xffe9bd, 0xf4ecff];
+  const skyGrp = new THREE.Group();
+  scene.add(skyGrp);
+
+  const stars = [];
+  const starTarget = quality < 1 ? 38 : 52;
+  let tries = 0;
+  while (stars.length < starTarget && tries < 600) {
+    tries++;
+    const sx = (Math.random() - 0.5) * 26.4;
+    const sy = -0.5 + Math.random() * 12.1;
+    // Keep the center framing slightly clearer so stars border the flowers & letter cleanly
+    if (Math.abs(sx) < 2.3 && sy > 1.5 && sy < 4.9 && Math.random() < 0.72) continue;
+    if (stars.some((st) => Math.hypot(st.x - sx, st.y - sy) < 1.18)) continue;
+
+    const roll = Math.random();
+    const geoIdx = roll < 0.18 ? 0 : roll < 0.46 ? 1 : roll < 0.62 ? 2 : roll < 0.80 ? 3 : 4;
+    const mat = new THREE.MeshBasicMaterial({
+      color: starTints[Math.floor(Math.random() * starTints.length)],
+      vertexColors: true,
+      transparent: true,
+      opacity: 1,
+    });
+    const mesh = new THREE.Mesh(starGeos[geoIdx], mat);
+    mesh.position.set(sx, sy, -11);
+    if (geoIdx === 2 || geoIdx === 3) {
+      mesh.rotation.z = (Math.random() - 0.5) * 0.55;
+    }
+    skyGrp.add(mesh);
+    stars.push({
+      x: sx,
+      y: sy,
+      mesh,
+      mat,
+      phase: Math.random() * TAU,
+      speed: 1.1 + Math.random() * 1.5,
+      baseScale: 0.88 + Math.random() * 0.26,
+    });
+  }
 
   // ---- STAGE 0 & 1: Articulated Exploding Gift Box -----------------------
   // Drops down onto the ground -> lid lifts off -> 4 hinged side walls fall flat open
@@ -1058,7 +1115,12 @@ export function createGarden(colors, quality = 1) {
     if (isRebox || step >= 3) wrapT = 1;
     else if (step === 2) wrapT = clamp((effTime - 0.35) / 2.65);
     const wrapEase = easeInOut(wrapT);
-
+    stars.forEach((st) => {
+      const tw = 0.5 + 0.5 * Math.sin(now * st.speed * motion + st.phase);
+      st.mat.opacity = 0.45 + 0.55 * tw;
+      st.mesh.scale.setScalar(st.baseScale * (0.86 + 0.22 * tw));
+    });
+    
     // ---- 1. ARTICULATED GIFT BOX (Step 0 idle -> Step 1 open -> Rebox bouquet inside & close) ----
     const boxOut = 1 - ease(clamp(wrapT / 0.38));
     giftGrp.visible = isRebox || step === 0 || (step >= 1 && boxOut > 0.01);
