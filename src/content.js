@@ -26,8 +26,8 @@ export const music = [
   "/music/The Sha La Das - Those Years Are Over.mp3",                      // 1: gift box kebuka & bunga tumbuh (Lagu 2)
   "/music/The Sha La Das - Those Years Are Over.mp3",                      // 2: kelopak jatuh & bouquet wrap (lanjut Lagu 2)
   "/music/The Sha La Das - Those Years Are Over.mp3",                      // 3: surat-surat kecil melayang (lanjut Lagu 2)
-  "/music/What More Can I Say.mp3",                                        // 4: amplop & surat utama terbuka (Lagu 3)
-  "/music/What More Can I Say.mp3",                                        // 5: amplop menutup (tetap Lagu 3)
+  "/music/Harry Styles - Coming Up Roses.mp3",                                        // 4: amplop & surat utama terbuka (Lagu 3)
+  "/music/Harry Styles - Coming Up Roses.mp3",                                        // 5: amplop menutup (tetap Lagu 3)
 ];
 
 export const colors = {

@@ -7,7 +7,7 @@ const LAST = 5;
 const REBOX_DURATION = 3.15; // seconds for bouquet -> open box -> walls close -> lid shuts
 const DRAG_THRESHOLD = 8;    // px before a hold becomes a spin instead of a tap
 const TAU = Math.PI * 2;
-const TYPE_SPEED_MS = 62;    // letter typewriter speed (higher = slower)
+const TYPE_SPEED_MS = 50;    // letter typewriter speed (higher = slower)
 
 // Animation speed multiplier for Steps 1-3 (where The Sha La Das plays)
 // Lower = slower (1 = normal speed, 0.5 = half speed)
